@@ -229,8 +229,11 @@ def page_shell(lang: str, title: str, css: str, body: str) -> str:
 DESIGN_CSS = """
 @page { size: A4; margin: 0; }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: "Instrument Sans", sans-serif; font-size: 8.55pt; line-height: 1.38; color: #1c2b30; }
+body { margin: 0; font-family: "Instrument Sans", sans-serif; font-size: 8.55pt; line-height: 1.38; color: #1c2b30; word-spacing: .06em; }
 a { color: inherit; text-decoration: none; }
+/* Every box positioned, so Chromium paints (and writes the PDF text layer) in document order:
+   ATS parsers then read header → tiles → experience → projects → side column, not jumbled. */
+.pg div, .pg h2, .pg h3, .pg ul, .pg ol, .pg li, .pg a.qr, .pg a.more { position: relative; }
 .pg { width: 210mm; height: 297mm; overflow: hidden; display: flex; flex-direction: column; background: #fff; }
 .hd { background: radial-gradient(120mm 70mm at 100% 0%, rgba(127,209,195,.22), transparent 70%), linear-gradient(160deg, #143a42, #0f2a30); color: #eaf4f3; padding: 8mm 11mm 13mm; display: flex; gap: 7mm; align-items: center; }
 .ph { width: 34mm; height: 34mm; border-radius: 50%; object-fit: cover; object-position: 50% 18%; border: 2.5px solid #7fd1c3; box-shadow: 0 0 0 5px rgba(127,209,195,.15); flex: none; }
@@ -275,6 +278,8 @@ ul { margin: 0; padding-left: 12px; } li { margin: 1.1px 0; } li::marker { color
 .bring li:before { content: counter(n); position: absolute; left: 0; top: .2mm; width: 4.6mm; height: 4.6mm; border-radius: 50%; background: #12343b; color: #7fd1c3; font-family: "Bricolage Grotesque"; font-weight: 700; font-size: 7.5pt; display: flex; align-items: center; justify-content: center; }
 .bring b { color: #12343b; }
 .chips { display: flex; flex-wrap: wrap; gap: 1.3mm; }
+.cg { margin-bottom: 1.6mm; } .cg:last-child { margin-bottom: 0; }
+.cl { display: block; font-size: 6.9pt; font-weight: 600; color: #1f7a74; text-transform: uppercase; letter-spacing: .4px; margin-bottom: .8mm; }
 .chip { background: #f3f8f8; border: 1px solid #cfe1df; border-radius: 20px; padding: .45mm 2.2mm; font-size: 7.4pt; color: #24414a; }
 .pj { margin-bottom: 1.2mm; color: #33474d; } .pj b { color: #12343b; }
 .badge { font-size: 6.4pt; font-weight: 600; background: #7fd1c3; color: #0f2a30; border-radius: 10px; padding: .2mm 1.6mm; margin-left: 3px; vertical-align: 1px; }
@@ -298,11 +303,18 @@ def render_design(cv: dict, lang: str, photo: bool | None = None) -> str:
         bullets = "".join(f"<li>{t(b)}</li>" for b in job.get("design", job["bullets"]))
         jobs.append(f"""<div class=job><div class=jh><span class=r>{t(job.get('role_short', job['role']))}</span><span class=d>{period(job, lang)}</span></div>
 <div class=co>{e(job['company'])} · {t(job['city'])}</div><ul>{bullets}</ul>{case_html if i == 0 else ''}</div>""")
-    bring = "".join(f"<li><b>{t(v['title'])}:</b> {t(v['text'])}</li>" for v in cv["value_props"])
-    chips = "".join(f"<span class=chip>{e(c)}</span>" for c in cv["chips"][lang])
+    bring = "".join(f"<li><span><b>{t(v['title'])}:</b> {t(v['text'])}</span></li>" for v in cv["value_props"])
+    chip_data = cv["chips"][lang]
+    if chip_data and isinstance(chip_data[0], dict):  # grouped chips: [{"label": …, "items": […]}, …]
+        chips = "".join(
+            f"<div class=cg><span class=cl>{e(g['label'])}</span><div class=chips>"
+            + "".join(f"<span class=chip>{e(c)}</span> " for c in g["items"]) + "</div></div>"
+            for g in chip_data)
+    else:
+        chips = "<div class=chips>" + "".join(f"<span class=chip>{e(c)}</span> " for c in chip_data) + "</div>"
     proj = "".join(
         f"<div class=pj><b>{t(q['short_name'])}</b>" + (f" <span class=badge>{t(q['badge'])}</span>" if q.get("badge") else "")
-        + f"<span>: {t(q['short'])}</span></div>" for q in cv["projects"])
+        + f"<span>: {t(q['short'])}</span></div>" for q in cv["projects"] if q.get("in_design", True))
     courses = "".join(f"<li>{e(c['short'])}</li>" for c in cv["courses"])
     langs = " · ".join(f"{t(x['name'])}: {t(x['level'])}" for x in cv["languages"])
     ph = f'<img class=ph src="../{p["photo"]}" alt="">' if photo else ""
@@ -320,10 +332,10 @@ def render_design(cv: dict, lang: str, photo: bool | None = None) -> str:
 <div class=sec><h2>{pl_('projects_short', lang)}</h2>{proj}</div>
 </div><div class=sd>
 <div class=sec><h2>{pl_('bring', lang)}</h2><ol class=bring>{bring}</ol></div>
-<div class=sec><h2>{pl_('tools', lang)}</h2><div class=chips>{chips}</div></div>
+<div class=sec><h2>{pl_('tools', lang)}</h2>{chips}</div>
 <div class=sec><h2>{lab('courses_udemy', lang)}</h2><ul>{courses}</ul><a class=more href="https://{e(p['linkedin'])}">{pl_('more_courses', lang)}</a></div>
-<div class=sec><h2>{lab('languages', lang)}</h2>{langs}<br>{t(cv['extra'][0])}</div>
-<div class="sec out"><h2>{pl_('outside', lang)}</h2>{t(cv['outside'])}</div>
+<div class=sec><h2>{lab('languages', lang)}</h2><div>{langs}<br>{t(cv['extra'][0])}</div></div>
+<div class="sec out"><h2>{pl_('outside', lang)}</h2><div>{t(cv['outside'])}</div></div>
 </div></div>
 <div class=ft>{t(cv['consent'])}</div></div>"""
     return page_shell(lang, f"{p['name']} – CV ({lang.upper()})", DESIGN_CSS, body)
